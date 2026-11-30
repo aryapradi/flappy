@@ -1,0 +1,624 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flappy Arya</title>
+
+<style>
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background: #fce7f3;
+}
+
+canvas {
+    display: block;
+    width: 100vw;
+    height: 100dvh;
+    touch-action: none;
+}
+
+#ui {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+}
+
+.title {
+    position: absolute;
+    top: 18px;
+    width: 100%;
+    text-align: center;
+    color: #be185d;
+    font-size: clamp(20px, 4vw, 34px);
+    font-weight: 800;
+    text-shadow: 1px 2px white;
+}
+
+.score {
+    position: absolute;
+    top: 65px;
+    width: 100%;
+    text-align: center;
+    color: white;
+    font-size: clamp(38px, 7vw, 58px);
+    font-weight: 900;
+    text-shadow: 2px 3px 5px #9d174d;
+}
+
+.overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    pointer-events: auto;
+}
+
+.panel {
+    width: min(90vw, 430px);
+    padding: 30px 25px;
+    border-radius: 25px;
+    text-align: center;
+    background: rgba(255,255,255,.94);
+    border: 3px solid #f9a8d4;
+    box-shadow: 0 10px 40px #ec489955;
+}
+
+.panel h2 {
+    color: #db2777;
+    font-size: clamp(25px, 5vw, 34px);
+    margin-bottom: 14px;
+}
+
+.panel p {
+    color: #9d174d;
+    line-height: 1.5;
+    margin-bottom: 12px;
+}
+
+button {
+    border: 0;
+    border-radius: 30px;
+    padding: 13px 27px;
+    background: #ec4899;
+    color: white;
+    font-weight: 800;
+    font-size: 16px;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #db2777;
+}
+
+.hidden {
+    display: none !important;
+}
+
+.fullscreen {
+    position: absolute;
+    right: 14px;
+    bottom: 14px;
+    pointer-events: auto;
+    padding: 10px 15px;
+    font-size: 13px;
+}
+
+.hint {
+    position: absolute;
+    bottom: 22px;
+    width: 100%;
+    text-align: center;
+    color: #9d174d;
+    font-size: 13px;
+    font-weight: bold;
+    text-shadow: 1px 1px white;
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="game"></canvas>
+
+<div id="ui">
+
+    <div class="title">💗 FLAPPY ARYA 💗</div>
+    <div class="score" id="score">0</div>
+
+    <div class="overlay" id="startScreen">
+        <div class="panel">
+            <h2>💗 Flappy Arya 💗</h2>
+            <p>Terbangkan wajahmu dan lewati semua rintangan!</p>
+            <p>Tekan SPACE, klik, atau sentuh layar untuk terbang.</p>
+            <button id="playButton">MULAI MAIN</button>
+        </div>
+    </div>
+
+    <div class="overlay hidden" id="gameOverScreen">
+        <div class="panel">
+            <h2>GAME OVER 💗</h2>
+            <p>Skor kamu: <strong id="finalScore">0</strong></p>
+            <button id="restartButton">MAIN LAGI</button>
+        </div>
+    </div>
+
+    <div class="hint" id="hint">
+        SPACE / KLIK / TAP UNTUK TERBANG
+    </div>
+
+    <button class="fullscreen" id="fullscreenButton">
+        ⛶ Fullscreen
+    </button>
+
+</div>
+
+<script>
+
+// GAMBAR WAJAH
+const faceImage = new Image();
+faceImage.src = "wajah.png";
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+let W, H, dpr, scale;
+let player, pipes, score, frame;
+
+let running = false;
+let gameOver = false;
+let started = false;
+let lastTime = 0;
+
+// UKURAN LAYAR
+function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    scale = Math.max(0.65, Math.min(W / 600, H / 750));
+
+    if (player && !started) {
+        player.x = W * 0.25;
+        player.y = H * 0.45;
+    }
+}
+
+window.addEventListener("resize", resize);
+
+// INISIALISASI GAME
+function init() {
+
+    player = {
+        x: W * 0.25,
+        y: H * 0.45,
+        radius: 25 * scale,
+        velocity: 0,
+        gravity: 0.42 * scale,
+        jump: -7.4 * scale
+    };
+
+    pipes = [];
+    score = 0;
+    frame = 0;
+
+    gameOver = false;
+    running = false;
+    started = false;
+
+    document.getElementById("score").textContent = "0";
+}
+
+// GAMBAR AWAN
+function drawCloud(x, y, r) {
+
+    ctx.fillStyle = "rgba(255,255,255,.82)";
+
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.arc(x + r, y - r * .25, r * 1.25, 0, Math.PI * 2);
+    ctx.arc(x + r * 2, y, r, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+// BACKGROUND
+function drawBackground() {
+
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+
+    g.addColorStop(0, "#bae6fd");
+    g.addColorStop(.58, "#fce7f3");
+    g.addColorStop(1, "#fbcfe8");
+
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    const drift = (frame * .25 * scale) % (W + 180);
+
+    drawCloud(W * .12 - drift * .12, H * .20, 17 * scale);
+    drawCloud(W * .70 - drift * .18, H * .34, 20 * scale);
+    drawCloud(W * .38 + drift * .12, H * .68, 14 * scale);
+
+    // HATI
+    ctx.fillStyle = "#f9a8d4";
+    ctx.font = `${24 * scale}px Arial`;
+
+    ctx.fillText("♥", W * .84, H * .19);
+    ctx.fillText("♥", W * .12, H * .64);
+    ctx.fillText("♥", W * .56, H * .13);
+
+    // TANAH
+    const groundH = 20 * scale;
+
+    ctx.fillStyle = "#f9a8d4";
+    ctx.fillRect(0, H - groundH, W, groundH);
+
+    ctx.fillStyle = "#fce7f3";
+
+    for (let x = 0; x < W; x += 28 * scale) {
+        ctx.beginPath();
+        ctx.arc(x, H - groundH, 4 * scale, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+// KARAKTER WAJAH ARYA
+function drawPlayer() {
+
+    if (!player) return;
+
+    const r = player.radius;
+
+    ctx.save();
+
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, r, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.clip();
+
+    if (faceImage.complete && faceImage.naturalWidth > 0) {
+
+        ctx.drawImage(
+            faceImage,
+            player.x - r,
+            player.y - r,
+            r * 2,
+            r * 2
+        );
+
+    } else {
+
+        ctx.fillStyle = "#fff";
+        ctx.fill();
+
+        ctx.fillStyle = "#db2777";
+        ctx.font = `${12 * scale}px Arial`;
+        ctx.textAlign = "center";
+        ctx.fillText("WAJAH", player.x, player.y);
+    }
+
+    ctx.restore();
+
+    // BORDER KARAKTER
+    ctx.save();
+
+    ctx.strokeStyle = "#ec4899";
+    ctx.lineWidth = 3 * scale;
+
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
+}
+
+// MEMBUAT PIPA
+function addPipe() {
+
+    const gap = Math.max(155 * scale, H * .25);
+    const margin = 65 * scale;
+
+    const maxTop = Math.max(
+        margin + 10,
+        H - gap - margin - 20 * scale
+    );
+
+    const top = margin +
+        Math.random() * Math.max(10, maxTop - margin);
+
+    pipes.push({
+        x: W + 10,
+        top,
+        gap,
+        width: 58 * scale,
+        passed: false
+    });
+}
+
+// GAMBAR PIPA
+function drawPipes() {
+
+    pipes.forEach(p => {
+
+        const bottomY = p.top + p.gap;
+
+        ctx.fillStyle = "#f472b6";
+        ctx.strokeStyle = "#db2777";
+        ctx.lineWidth = 3 * scale;
+
+        // PIPA ATAS
+        ctx.fillRect(p.x, 0, p.width, p.top);
+        ctx.strokeRect(p.x, -2, p.width, p.top + 2);
+
+        ctx.fillRect(
+            p.x - 6 * scale,
+            p.top - 19 * scale,
+            p.width + 12 * scale,
+            19 * scale
+        );
+
+        ctx.strokeRect(
+            p.x - 6 * scale,
+            p.top - 19 * scale,
+            p.width + 12 * scale,
+            19 * scale
+        );
+
+        // PIPA BAWAH
+        ctx.fillRect(
+            p.x,
+            bottomY,
+            p.width,
+            H - bottomY
+        );
+
+        ctx.strokeRect(
+            p.x,
+            bottomY,
+            p.width,
+            H - bottomY
+        );
+
+        ctx.fillRect(
+            p.x - 6 * scale,
+            bottomY,
+            p.width + 12 * scale,
+            19 * scale
+        );
+
+        ctx.strokeRect(
+            p.x - 6 * scale,
+            bottomY,
+            p.width + 12 * scale,
+            19 * scale
+        );
+
+        // EFEK CAHAYA
+        ctx.fillStyle = "rgba(255,255,255,.25)";
+
+        ctx.fillRect(
+            p.x + 9 * scale,
+            0,
+            5 * scale,
+            p.top
+        );
+
+        ctx.fillRect(
+            p.x + 9 * scale,
+            bottomY + 20 * scale,
+            5 * scale,
+            H - bottomY
+        );
+
+    });
+}
+
+// GAME OVER
+function endGame() {
+
+    if (gameOver) return;
+
+    gameOver = true;
+    running = false;
+
+    document.getElementById("finalScore").textContent = score;
+
+    document.getElementById("gameOverScreen")
+        .classList.remove("hidden");
+
+    document.getElementById("hint")
+        .classList.remove("hidden");
+}
+
+// UPDATE GAME
+function update(dt) {
+
+    if (!running || gameOver) return;
+
+    const step = Math.min(dt / 16.67, 2);
+
+    frame += step;
+
+    player.velocity += player.gravity * step;
+    player.y += player.velocity * step;
+
+    if (frame >= 95) {
+        addPipe();
+        frame = 0;
+    }
+
+    const speed = 2.6 * scale * step;
+
+    for (const p of pipes) {
+
+        p.x -= speed;
+
+        // TAMBAH SKOR
+        if (!p.passed && p.x + p.width < player.x) {
+
+            p.passed = true;
+            score++;
+
+            document.getElementById("score").textContent = score;
+        }
+
+        // DETEKSI TABRAKAN
+        const hitX =
+            player.x + player.radius * .78 > p.x &&
+            player.x - player.radius * .78 < p.x + p.width;
+
+        const hitY =
+            player.y - player.radius * .78 < p.top ||
+            player.y + player.radius * .78 > p.top + p.gap;
+
+        if (hitX && hitY) {
+            endGame();
+        }
+    }
+
+    pipes = pipes.filter(p => p.x + p.width > -20);
+
+    // BATAS LAYAR
+    if (
+        player.y + player.radius >= H - 20 * scale ||
+        player.y - player.radius <= 0
+    ) {
+        endGame();
+    }
+}
+
+// GAMBAR GAME
+function draw() {
+
+    drawBackground();
+    drawPipes();
+    drawPlayer();
+
+}
+
+// GAME LOOP
+function loop(timestamp) {
+
+    const dt = lastTime
+        ? timestamp - lastTime
+        : 16.67;
+
+    lastTime = timestamp;
+
+    update(dt);
+    draw();
+
+    requestAnimationFrame(loop);
+}
+
+// TERBANG
+function flap() {
+
+    if (!running || gameOver) return;
+
+    player.velocity = player.jump;
+}
+
+// MULAI GAME
+function startGame() {
+
+    init();
+
+    started = true;
+    running = true;
+
+    document.getElementById("startScreen")
+        .classList.add("hidden");
+
+    document.getElementById("gameOverScreen")
+        .classList.add("hidden");
+
+    document.getElementById("hint")
+        .classList.add("hidden");
+
+    flap();
+}
+
+// FULLSCREEN
+function toggleFullscreen() {
+
+    if (!document.fullscreenElement) {
+
+        document.documentElement.requestFullscreen?.();
+
+    } else {
+
+        document.exitFullscreen?.();
+
+    }
+}
+
+// TOMBOL
+document.getElementById("playButton")
+    .addEventListener("click", startGame);
+
+document.getElementById("restartButton")
+    .addEventListener("click", startGame);
+
+document.getElementById("fullscreenButton")
+    .addEventListener("click", toggleFullscreen);
+
+// KEYBOARD
+document.addEventListener("keydown", e => {
+
+    if (e.code === "Space") {
+
+        e.preventDefault();
+
+        if (!started || gameOver) {
+            startGame();
+        } else {
+            flap();
+        }
+
+    }
+
+});
+
+// MOUSE DAN TOUCHSCREEN
+canvas.addEventListener("pointerdown", e => {
+
+    e.preventDefault();
+
+    if (!started || gameOver) {
+        startGame();
+    } else {
+        flap();
+    }
+
+});
+
+// JALANKAN
+resize();
+init();
+requestAnimationFrame(loop);
+
+</script>
+
+</body>
+</html>
